@@ -232,6 +232,41 @@ static int test_knownhost_ipv6(LIBSSH2_SESSION *session)
     return err > 0;
 }
 
+/* Raw host keys are converted to base64 by knownhost_check(). The comparison
+ * must use the encoded length, not the input length. */
+static int test_knownhost_raw_key(LIBSSH2_SESSION *session)
+{
+    static const char encoded[] = "QUJD";
+    static const char raw[] = "ABC";
+    const int stored_type = LIBSSH2_KNOWNHOST_TYPE_PLAIN |
+                            LIBSSH2_KNOWNHOST_KEYENC_BASE64 |
+                            LIBSSH2_KNOWNHOST_KEY_SSHRSA;
+    const int checked_type = LIBSSH2_KNOWNHOST_TYPE_PLAIN |
+                             LIBSSH2_KNOWNHOST_KEYENC_RAW |
+                             LIBSSH2_KNOWNHOST_KEY_SSHRSA;
+    LIBSSH2_KNOWNHOSTS *hosts = libssh2_knownhost_init(session);
+    int rc;
+    if(!hosts)
+        return 1;
+    rc = libssh2_knownhost_addc(hosts, "[127.0.0.1]:2222", NULL,
+                                encoded, sizeof(encoded) - 1, NULL, 0,
+                                stored_type, NULL);
+    if(!rc)
+        rc = libssh2_knownhost_checkp(hosts, "127.0.0.1", 2222,
+                                       raw, sizeof(raw) - 1,
+                                       checked_type, NULL) ==
+             LIBSSH2_KNOWNHOST_CHECK_MATCH ? 0 : 1;
+    if(!rc)
+        rc = libssh2_knownhost_checkp(hosts, "127.0.0.1", 2222,
+                                       "ABD", sizeof(raw) - 1,
+                                       checked_type, NULL) ==
+             LIBSSH2_KNOWNHOST_CHECK_MISMATCH ? 0 : 1;
+    libssh2_knownhost_free(hosts);
+    if(rc)
+        fprintf(stderr, "knownhost raw key comparison failed\n");
+    return rc;
+}
+
 static int test_ssh2_dh_validate(void)
 {
     struct tbn {
@@ -826,6 +861,7 @@ int main(int argc, char *argv[])
 
     rc = test_ssh2_base64_decode(session);
     rc |= test_knownhost_ipv6(session);
+    rc |= test_knownhost_raw_key(session);
     rc |= test_ssh2_dh_validate();
     rc |= test_ssh2_bn_from_bin();
     rc |= test_ssh2_scp_parse_c_fields();
